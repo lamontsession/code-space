@@ -1,423 +1,169 @@
 # IP Lookup Script
 
-## Description
+`iplookup.sh` retrieves geographical, network, and threat-intelligence information for one IPv4 or IPv6 address. Paste a plain, partially defanged, or fully defanged address: the script refangs it, validates it, and sends the normalized address to the applicable providers in sequence.
 
-`iplookup.sh` retrieves geographical, network, and threat-intelligence information for a single IPv4 or IPv6 address using seven integrated services:
+Six provider integrations are enabled in the code by default, but not all six run for every target. A seventh, OpenSourceMalware (OSM), is commented out. A missing record, zero reports, or a successful request does not establish that an IP address is safe.
 
-- SANS Internet Storm Center / DShield
-- Shodan InternetDB
-- IPinfo
-- IPQualityScore (IPQS)
-- GreyNoise
-- OpenSourceMalware (OSM)
-- Pulsedive
+## Installation and quick start
 
-Providers are queried sequentially. Lookups depend on the address family and available API credentials.
-
-A missing record, zero reports, or a successful API request does not establish that an IP address is safe.
-
-## Features
-
-- Validates and normalizes IPv4 and IPv6 addresses using Python's `ipaddress` module.
-- Rejects hostnames, URLs, CIDR ranges, scoped IPv6 addresses, and IPv4 addresses with leading zeros.
-- Normalizes carriage returns in validator output to prevent incorrect address-family comparisons.
-- Protects the validated IP address and address-family variables from subsequent reassignment.
-- Supports credentials through environment variables, trusted Bash configuration files, and optional interactive entry.
-- Preserves backward-compatible credential aliases.
-- Supports interactive, noninteractive, quiet, and verbose operation.
-- Continues subsequent provider lookups after an individual request fails.
-- Reports HTTP failures, transport failures, and empty successful-response bodies.
-- Uses a 5-second connection timeout and 20-second overall timeout per request.
-- Requires HTTPS, does not automatically follow redirects, and disables curl's default configuration file.
-- Pretty-prints JSON with `jq` when available; otherwise prints raw response bodies.
-- Returns exit codes suitable for automation.
-
-The script does not implement automatic retries, exponential backoff, configurable retry limits, a custom User-Agent, or provider-specific interpretation of HTTP 2xx error objects.
-
-## Prerequisites
-
-Required:
-
-- Bash
-- `curl`
-- `python3`
-
-Optional:
-
-- `jq` for JSON formatting
-
-Run the script directly or with `bash`, not `sh`.
-
-## Installation
+Use Bash, `curl`, and `python3`. Install `jq` only if you want formatted JSON; it is not required for lookups. Run the script directly or with `bash`, not `sh`.
 
 ```bash
 git clone https://github.com/lamontsession/code-space.git
 cd code-space/iplookup
 chmod +x iplookup.sh
-```
-
-Check Bash syntax:
-
-```bash
 bash -n ./iplookup.sh
-```
-
-Syntax checks do not validate API availability, credentials, or runtime behavior.
-
-## Provider Support
-
-Providers run in this order:
-
-| Order | Provider | Address-family behavior | Credential behavior |
-| --- | --- | --- | --- |
-| 1 | SANS ISC/DShield | IPv4 only in this integration | No key used |
-| 2 | Shodan InternetDB | IPv4 only in this integration | No key used |
-| 3 | IPinfo | IPv4 and IPv6 attempted | Bearer token if configured; otherwise unauthenticated |
-| 4 | IPQualityScore | Either validated family attempted when configured | Key required to run |
-| 5 | GreyNoise | IPv4 only in this integration | Authenticated IP lookup with a key; otherwise unauthenticated Community attempt |
-| 6 | OpenSourceMalware | Either validated family attempted when configured | Key required to run |
-| 7 | Pulsedive | IPv4 and IPv6 attempted | Configured key or unauthenticated attempt |
-
-"Attempted" describes script behavior, not guaranteed provider or subscription support.
-
-The script runs without API keys, but unauthenticated requests can fail because of authentication requirements, rate limits, or access restrictions.
-
-## Configuration
-
-### Default Location
-
-The default configuration is:
-
-```text
-${PWD}/.iplookup.conf
-```
-
-This is the current working directory, not automatically the home directory or the script directory.
-
-To use a home-directory configuration:
-
-```bash
-./iplookup.sh --config "$HOME/.iplookup.conf" --no-prompt 8.8.8.8
-```
-
-A missing default configuration is allowed. An explicitly requested file must exist and be a readable regular file.
-
-### Environment Variables
-
-```bash
-export IPINFO_TOKEN="your_ipinfo_token"
-export IPQS_API_KEY="your_ipqs_api_key"
-export GREYNOISE_API_KEY="your_greynoise_api_key"
-export OSM_API_KEY="your_osm_api_key"
-export PULSEDIVE_API_KEY="your_pulsedive_api_key"
-```
-
-Configure only the credentials you intend to use.
-
-### Configuration File
-
-Create `.iplookup.conf` in your working directory:
-
-```bash
-IPINFO_TOKEN="your_ipinfo_token"
-IPQS_API_KEY="your_ipqs_api_key"
-GREYNOISE_API_KEY="your_greynoise_api_key"
-OSM_API_KEY="your_osm_api_key"
-PULSEDIVE_API_KEY="your_pulsedive_api_key"
-```
-
-Protect the file:
-
-```bash
-chmod 600 .iplookup.conf
-```
-
-Add it to `.gitignore`:
-
-```gitignore
-.iplookup.conf
-```
-
-Configuration files are executable Bash code. Only load trusted files. Do not assign `IP_VERSION` or `ip_address`; these are read-only before configuration loads.
-
-### Backward-Compatible Aliases
-
-| Canonical variable | Alias |
-| --- | --- |
-| `IPINFO_TOKEN` | None |
-| `IPQS_API_KEY` | `IPQS_KEY` |
-| `GREYNOISE_API_KEY` | `GREYNOISE_KEY` |
-| `OSM_API_KEY` | `OSM_KEY` |
-| `PULSEDIVE_API_KEY` | `PULSEDIVE_KEY` |
-
-The first nonempty canonical value takes precedence over its alias after surrounding whitespace is trimmed.
-
-### Credential Resolution
-
-1. Environment variables are inherited.
-2. The configuration file is sourced, and assignments can overwrite environment values.
-3. Canonical names and aliases are resolved.
-4. Missing credentials can be entered interactively where supported.
-
-Configuration does not automatically have lower priority than the environment. To preserve an environment value:
-
-```bash
-IPINFO_TOKEN="${IPINFO_TOKEN:-your_default_token}"
-```
-
-### Interactive Entry
-
-When standard input is a terminal and prompting is enabled, missing credentials can be entered for:
-
-- IPinfo
-- IPQualityScore
-- OpenSourceMalware
-- GreyNoise, for IPv4 targets only
-
-Prompts can be declined, and credential entry is hidden. Pulsedive keys must come from configuration or environment variables; no Pulsedive credential prompt is provided.
-
-Credentials are checked for embedded carriage returns and newlines before and after prompting.
-
-## Usage
-
-Place options before the target address. Only one target is accepted.
-
-### IPv4 Lookup
-
-```bash
-./iplookup.sh 8.8.8.8
-```
-
-### IPv6 Lookup
-
-```bash
-./iplookup.sh --no-prompt 2001:4860:4860::8888
-```
-
-SANS, Shodan InternetDB, and GreyNoise are skipped for IPv6 by this integration.
-
-### Interactive Mode
-
-```bash
-./iplookup.sh
-```
-
-Prompts for an IP address and offers supported missing-credential prompts.
-
-### Noninteractive Mode
-
-```bash
-./iplookup.sh --no-prompt 8.8.8.8
-```
-
-Disables address and credential prompts. A target is required. Prompting is also disabled when standard input is not a terminal.
-
-### Quiet Mode
-
-```bash
-./iplookup.sh --quiet 8.8.8.8
-```
-
-Suppresses headings, informational messages, debug output, and prompts. Successful bodies remain on standard output; errors remain on standard error.
-
-### Verbose Mode
-
-```bash
-./iplookup.sh --verbose --no-prompt 8.8.8.8
-```
-
-Reports the validated family and target using shell-escaped formatting, configuration-loading information, and completed-request HTTP statuses. Quiet mode takes precedence.
-
-### Alternate Configuration
-
-```bash
-./iplookup.sh --config "$HOME/.iplookup.conf" --no-prompt 8.8.8.8
-./iplookup.sh --config="$HOME/.iplookup.conf" --no-prompt 8.8.8.8
-```
-
-### Help
-
-```bash
 ./iplookup.sh --help
 ```
 
-## Command-Line Options
+To look up a defanged indicator without credential prompts:
+
+```bash
+./iplookup.sh --no-prompt '8.8.8[.]8'
+```
+
+This is a live lookup, not a local validation command. Only submit indicators you are authorized to share with external providers.
+
+## Accepted input
+
+Place options before the address and supply only one target. Quote bracketed addresses on the command line so the shell does not interpret the brackets as filename patterns. At the interactive address prompt, paste the value directly, without surrounding quotes.
+
+| Input | Normalized lookup target |
+| --- | --- |
+| `8.8.8.8` | `8.8.8.8` |
+| `8[.]8[.]8[.]8` | `8.8.8.8` |
+| `8.8.8[.]8` | `8.8.8.8` |
+| `2001:0DB8:0000::1` | `2001:db8::1` |
+| `2001[:]db8[:][:]1` | `2001:db8::1` |
+
+The script trims surrounding whitespace, replaces every literal `[.]` with `.` and `[:]` with `:`, then validates the entire result with Python's `ipaddress.ip_address()`. It does not extract addresses from URLs or logs, strip arbitrary brackets, or interpret spellings such as `[dot]`. Supply a bare IP, not a hostname, URL, address with an explicit port, CIDR range, scoped IPv6 address, or zero-padded IPv4 address. If validation fails, no provider request is made.
+
+## Usage and options
+
+```text
+iplookup.sh [OPTIONS] [IP_ADDRESS]
+```
 
 | Option | Behavior |
 | --- | --- |
-| `-q`, `--quiet` | Suppresses headings, informational messages, diagnostics, and prompts |
-| `-v`, `--verbose` | Additional diagnostics to standard error unless quiet |
-| `-c FILE`, `--config FILE` | Loads a trusted alternate configuration |
-| `--config=FILE` | Alternate configuration syntax |
-| `--no-prompt` | Disables all interactive prompts |
-| `-h`, `--help` | Displays help and exits successfully |
-| `--` | Ends option parsing |
-
-## Output
-
-Successful bodies go to standard output. Headings, informational messages, diagnostics, and errors go to standard error.
-
-With `jq`, each body is formatted as JSON when possible. If formatting fails or `jq` is absent, the raw body is printed. Responses are not guaranteed to be JSON.
-
-Results are consecutive response bodies, not one combined JSON document. Standard output has no structured provider labels.
-
-Separate results and diagnostics:
+| `-q`, `--quiet` | Suppress headings, informational messages, verbose diagnostics, and prompts. Results and errors are still printed. |
+| `-v`, `--verbose` | Report the validated family and target, configuration-loading details, and received HTTP statuses on stderr. Quiet takes precedence. |
+| `-c FILE`, `--config FILE`, `--config=FILE` | Source a trusted alternate Bash configuration file. |
+| `--no-prompt` | Disable address and credential prompts. A target argument is required. |
+| `-h`, `--help` | Print help and exit successfully. |
+| `--` | End option parsing. |
 
 ```bash
-./iplookup.sh --no-prompt 8.8.8.8 > results.txt 2> diagnostics.log
+./iplookup.sh                                      # Interactive address and optional key prompts
+./iplookup.sh --quiet '8[.]8[.]8[.]8'              # Results on stdout; errors on stderr
+./iplookup.sh --no-prompt '2001[:]db8[:][:]1'      # IPv6, no prompts
+./iplookup.sh -v -c "$HOME/.iplookup.conf" --no-prompt 8.8.8.8
 ```
 
-Capture combined human-readable output:
+When stdin is not a terminal, the script does not prompt or read a piped address. Pass the target as an argument when running from a pipeline, scheduled job, or CI task.
+
+## Providers and lookup order
+
+The table describes requests the script attempts, not a guarantee of provider coverage, subscription access, or a successful response. Without keys and with prompting disabled, an IPv4 target is submitted to SANS, Shodan InternetDB, IPinfo, GreyNoise Community, and Pulsedive. An IPv6 target is submitted only to IPinfo and Pulsedive under those same conditions.
+
+| Order | Provider | Target family | Request behavior |
+| --- | --- | --- | --- |
+| 1 | SANS ISC/DShield | IPv4 only | Queries the ISC IP summary without a key. HTTP 404 counts as failure. |
+| 2 | Shodan InternetDB | IPv4 only | No key used. HTTP 404 is an allowed no-record result. |
+| 3 | IPinfo | IPv4 or IPv6 | Uses a Bearer token if supplied; otherwise attempts the same endpoint without authentication. |
+| 4 | IPQualityScore (IPQS) | IPv4 or IPv6 | Skipped without a key. Python URL-encodes the key for the request path. |
+| 5 | GreyNoise | IPv4 only | With a key, tries authenticated IP lookup, then Community with that key on failure or no record. Without a key, tries Community directly. |
+| 6 | OpenSourceMalware (OSM) | IPv4 or IPv6 | **Disabled by default.** Only runs after the code block is enabled and a key is supplied. |
+| 7 | Pulsedive | IPv4 or IPv6 | Uses a configured key or attempts an unauthenticated lookup. Does not retry without the key after an authenticated failure. |
+
+### Enable OpenSourceMalware (optional)
+
+Use this integration only if you intend to query OSM and have API access. Setting `OSM_API_KEY` or `OSM_KEY` alone does **not** enable it: the default script does not resolve or validate an OSM key, prompt for one, or contact OSM.
+
+1. Open `iplookup.sh` and find `# BEGIN OPTIONAL OSM` and `# END OPTIONAL OSM`.
+2. Remove the leading `# ` from every line **between** the markers. Leave the marker lines commented and preserve the command-continuation backslashes.
+3. Set `OSM_API_KEY` (or the older `OSM_KEY`) in the environment or a trusted config file. Alternatively, enter it at the OSM prompt when running interactively.
+4. Run `bash -n ./iplookup.sh` to check syntax. This does not test credentials or subscription access.
+
+The enabled block uses Bearer authentication and submits `report_type=ip` and `resource_identifier=<normalized IP>`. Without a key it skips the request. To disable the integration again, re-comment the same lines.
+
+## Credentials and configuration
+
+By default, the script looks for `.iplookup.conf` in the **current working directory**, not the script directory or your home directory. A missing default file is allowed; an explicitly requested config must exist and be a readable regular file.
+
+These names work in the environment or in the config file. When both names are set, the canonical name wins if nonempty after trimming; otherwise the script uses the alias.
+
+| Canonical variable | Alias | Prompt if missing? |
+| --- | --- | --- |
+| `IPINFO_TOKEN` | None | Yes |
+| `IPQS_API_KEY` | `IPQS_KEY` | Yes |
+| `GREYNOISE_API_KEY` | `GREYNOISE_KEY` | IPv4 only |
+| `PULSEDIVE_API_KEY` | `PULSEDIVE_KEY` | No |
+| `OSM_API_KEY` | `OSM_KEY` | Only after the OSM block is enabled |
+
+Prompts require a terminal and can be declined; entered keys are not echoed. Resolved credentials are checked for embedded carriage returns and newlines before being used.
+
+Example `.iplookup.conf` (uncomment only the entries you need):
 
 ```bash
-./iplookup.sh --no-prompt 8.8.8.8 > lookup-report.txt 2>&1
+# IPINFO_TOKEN="your_ipinfo_token"
+# IPQS_API_KEY="your_ipqs_key"
+# GREYNOISE_API_KEY="your_greynoise_key"
+# PULSEDIVE_API_KEY="your_pulsedive_key"
+# OSM_API_KEY="your_osm_key"   # Has no effect unless the OSM block is enabled
 ```
 
-## Provider-Specific Behavior
+For environment variables, use the same names with `export`. The config is sourced **after** environment variables are inherited, so its assignments can overwrite them. To preserve a nonempty environment value, use an assignment such as `IPINFO_TOKEN="${IPINFO_TOKEN:-your_default_token}"` in the config.
 
-### SANS Internet Storm Center / DShield
+Config files execute as Bash with the invoking user's privileges. Load only trusted files, restrict permissions with `chmod 600 .iplookup.conf`, and add `.iplookup.conf` to `.gitignore`. Do not assign `IP_VERSION` or `ip_address`: the script makes them read-only after validation.
 
-Uses this IP-summary endpoint:
+## Output, failures, and exit codes
 
-```text
-https://isc.sans.edu/api/ip/<IP_ADDRESS>?json
+Successful response bodies are written consecutively to stdout, without structured provider labels or a combined JSON wrapper. If `jq` is available, the script formats JSON when possible; otherwise it prints raw bodies. Headings, progress, diagnostics, and errors go to stderr. Quiet mode suppresses the Pulsedive missing-key notice and other informational messages, not errors or successful results.
+
+```bash
+# Keep provider bodies separate from diagnostics
+./iplookup.sh --no-prompt '8.8.8[.]8' > results.txt 2> diagnostics.log
+
+# Or capture one human-readable report
+./iplookup.sh --no-prompt '8.8.8[.]8' > lookup-report.txt 2>&1
 ```
 
-IPv4 only, no key used, and HTTP 404 counts as failure rather than an allowed no-record result.
-
-### Shodan InternetDB
-
-IPv4 only, no key used. Displays the returned record without additional enrichment. HTTP 404 is an allowed no-record result.
-
-### IPinfo
-
-Always attempted for a validated target. Uses `Authorization: Bearer` when a token is configured; otherwise attempts the same endpoint without authentication.
-
-### IPQualityScore
-
-Runs only with a key. Python URL-encodes the key before it is placed in the request path.
-
-### GreyNoise
-
-For IPv4:
-
-1. With a key, attempts the authenticated IP endpoint.
-2. On failure or an allowed no-record result, attempts Community using the same key.
-3. Without a key, attempts Community without authentication.
-
-An authenticated failure remains counted even if Community succeeds.
-
-### OpenSourceMalware
-
-Runs only with a key. Uses Bearer authentication and sends `report_type=ip` with the target as the resource identifier.
-
-### Pulsedive
-
-Always attempted for a validated target, using a key when configured. Does not retry without a key after authenticated failure.
-
-## Error Handling and Limitations
-
-### HTTP Handling
-
-| Response | Handling |
+| Request outcome | Handling |
 | --- | --- |
-| HTTP 2xx, nonempty body | Prints body and counts request as successful |
-| HTTP 2xx, empty body | Counts as failure |
-| HTTP 404 from Shodan, GreyNoise, or Pulsedive | Allowed no-record result |
-| HTTP 404 from other providers | Counts as failure |
-| Other non-2xx statuses, including 429 and 5xx | Counts as failure and displays any body |
+| HTTP 2xx, nonempty body | Prints the body and counts the request as successful. Provider-level error objects inside 2xx are **not** interpreted as failures. |
+| HTTP 2xx, empty body | Counts as failure. |
+| HTTP 404 from Shodan InternetDB, either GreyNoise endpoint, or Pulsedive | Allowed no-record result; no body is written to stdout. |
+| Other non-2xx responses, including all other 404s, 429, and 5xx | Counts as failure; reports the HTTP status and prints any body to stderr. |
+| Transport failure or missing/malformed HTTP status trailer | Counts as failure; reports the provider and, for transport failures, the curl exit code. |
 
-HTTP 2xx API-level error objects are not interpreted as failures.
+Lookups continue after individual request failures. GreyNoise Community fallback is a separate request, not a general retry: if the authenticated request fails, that failure remains counted even if Community succeeds. An allowed 404 from the authenticated endpoint can trigger fallback without itself counting as a failure.
 
-### Transport Failures
-
-Connection, TLS, DNS, and timeout failures are reported with provider name and curl exit code. Subsequent providers are still attempted.
-
-### Timeouts and Retries
-
-- Connection timeout: 5 seconds.
-- Overall timeout: 20 seconds per request.
-- No automatic retries or retry-delay settings.
-- GreyNoise Community fallback is a separate lookup, not a general retry mechanism.
-
-### Request Configuration
-
-- HTTPS required.
-- Redirects not automatically followed.
-- curl default configuration disabled.
-- No custom User-Agent.
-- Request URLs not intentionally included in script diagnostics.
-
-## Exit Codes
-
-| Code | Meaning |
+| Script exit code | Meaning |
 | --- | --- |
-| `0` | All attempted lookups succeeded or returned allowed no-record responses |
-| `1` | One or more attempted lookups failed |
-| `2` | Invalid input, missing dependency, or explicitly handled configuration error |
+| `0` | All attempted requests succeeded or returned allowed no-record responses; also used for `--help`. |
+| `1` | At least one attempted request failed. |
+| `2` | Invalid input or options, missing required lookup dependency, or explicitly handled configuration/setup error. |
 
-Skipped providers do not count as failures. Unhandled shell or configuration errors can terminate with a different status because configuration executes Bash code and strict mode is enabled.
+Skipped providers do not count as failures. Unhandled shell or sourced-configuration errors can return another status.
 
-```bash
-./iplookup.sh --no-prompt 8.8.8.8
-status=$?
-printf 'Exit status: %s\n' "$status"
-```
+## Request settings and security
+
+Each request requires HTTPS, has a 5-second connection timeout and a 20-second overall timeout, and does not automatically follow redirects. The script places `--disable` first in the curl invocation to ignore the default curl configuration. It sets no custom User-Agent and implements no general retries or exponential backoff.
+
+Providers receive the **refanged** address, even when the input is defanged. Request URLs are not intentionally printed by the script, but some credentials are passed as process arguments and response bodies are not redacted. Avoid `bash -x` with real credentials, and review output before sharing it.
 
 ## Troubleshooting
 
-### IPv4 Providers Unexpectedly Skipped
+- **Unexpected target or skipped provider:** Run `./iplookup.sh --verbose --no-prompt '8.8.8[.]8'`. Expect `(verbose) Validated target: IP_VERSION=4 ip_address=8.8.8.8`. Compare the family and configured keys with the provider table.
+- **OSM does not run despite a configured key:** Check that the entire optional code block, not just the key assignment, has been uncommented. There is no command-line switch to enable OSM.
+- **Read-only variable error:** Remove any assignment to `IP_VERSION` or `ip_address` from the sourced config.
+- **Test without the normal config file:** Pass an empty regular file created with `mktemp` to `--config`; remove it afterward. This bypasses the usual file but still inherits environment credentials. `/dev/null` is not a regular file.
+- **Failed request:** Check stderr for the provider, HTTP status, error body, or curl exit code. Check connectivity, credentials, access level, and rate limits before repeating the lookup.
 
-```bash
-./iplookup.sh --verbose --no-prompt 8.8.8.8
-```
+## License and author
 
-Expected validation diagnostic:
+MIT License. See the repository's `LICENSE` file for details.
 
-```text
-(verbose) Validated target: IP_VERSION=4 ip_address=8.8.8.8
-```
-
-The script normalizes carriage returns in validator output and protects the validated variables from reassignment.
-
-### Read-Only Variable Error
-
-Remove `IP_VERSION` and `ip_address` assignments from configuration. Keep configuration focused on supported credentials.
-
-### Test Without Normal Configuration
-
-```bash
-empty_config=$(mktemp)
-./iplookup.sh --verbose --no-prompt --config "$empty_config" 8.8.8.8
-status=$?
-rm -f -- "$empty_config"
-printf 'Exit status: %s\n' "$status"
-```
-
-`/dev/null` is rejected because configuration must be a readable regular file.
-
-### Failed Requests
-
-Review standard error for provider name, HTTP status, response body, or curl exit code. Check credentials, subscription access, connectivity, and provider limits. Avoid sharing unsanitized responses or shell traces.
-
-## Security Considerations
-
-- Configuration files execute with the invoking user's privileges.
-- Hidden credential entry does not prevent credentials from residing in process memory.
-- Some credentials are passed in command arguments and may be visible to sufficiently privileged local observers.
-- Response bodies are displayed without secret redaction.
-- Avoid `bash -x` with credentials configured; tracing can expose secrets.
-- Do not commit credential files.
-- Providers receive the target IP. Consider investigation sensitivity and organizational policy before submitting indicators.
-
-## License
-
-This project is licensed under the MIT License. See the `LICENSE` file for details.
-
-## Author
-
-LaMont Session
-
-## Last Updated
-
-2026-11-11
+Author: LaMont Session
+Last updated: 2026-12-07
